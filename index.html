@@ -62,7 +62,8 @@ p{margin:0 0 10px}
 .row>span{text-align:right;font-variant-numeric:tabular-nums}
 .row .avg{font-weight:700}
 .name{background:none;border:0;padding:0;min-height:48px;text-align:left;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
-.rate{border:0;border-radius:8px;height:48px;padding:0;color:#fff;font-size:20px;font-weight:700}
+.rate{position:relative;border:0;border-radius:8px;height:48px;padding:0;color:#fff;font-size:20px;font-weight:700}
+.rate small{position:absolute;right:4px;bottom:3px;font-size:12px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
 .rate:active{filter:brightness(1.35);transform:scale(.95)}
 .r0{background:var(--r0)}.r1{background:var(--r1)}.r2{background:var(--r2)}.r3{background:var(--r3)}
 @media(max-width:600px){
@@ -94,6 +95,7 @@ details{flex:1;min-width:0}summary{cursor:pointer;padding:10px 0}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
 th,td{text-align:right;padding:8px 6px;border-top:1px solid var(--line);white-space:nowrap}
 th{color:var(--muted);border-top:0;font-weight:600}
+tfoot td{border-top:2px solid var(--muted);font-weight:700}
 th:first-child,td:first-child{text-align:left;white-space:normal}
 .stats{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}
 .stats div{display:flex;flex-direction:column-reverse}
@@ -306,10 +308,10 @@ function trackView(){
   cells = {};
   const rowOf = {};
   list.forEach(p => {
-    const c = cells[p.id] = {att:el('span'), avg:el('span', {class:'avg'}), zero:el('span')};
+    const c = cells[p.id] = {att:el('span'), avg:el('span', {class:'avg'}), zero:el('span'), n:[0,1,2,3].map(() => el('small'))};
     rowOf[p.id] = el('div', {class:'row', role:'group', 'aria-label':nameOf(p)},
       el('button', {class:'name', title:nameOf(p) + ': view history', onclick:() => go('player/' + p.id)}, nameOf(p)),
-      [0,1,2,3].map(r => el('button', {class:'rate r' + r, 'aria-label':`${nameOf(p)}, rate ${r}`, onclick:() => rate(p.id, r)}, String(r))),
+      [0,1,2,3].map(r => el('button', {class:'rate r' + r, 'aria-label':`${nameOf(p)}, rate ${r}`, onclick:() => rate(p.id, r)}, String(r), c.n[r])),
       c.att, c.avg, c.zero);
   });
   const body = el('div', {}, list.map(p => rowOf[p.id]));
@@ -345,6 +347,7 @@ function refreshCounts(){
   for(const id in cells){
     const c = counts[id] || [0,0,0,0];
     cells[id].att.textContent = total(c); cells[id].avg.textContent = avg(c); cells[id].zero.textContent = zero(c);
+    if(cells[id].n) cells[id].n.forEach((e, r) => e.textContent = c[r] || '');
   }
   const log = db.current.log, e = log[log.length - 1];
   $('last').hidden = !Object.keys(cells).length || !e;
@@ -421,7 +424,7 @@ function historyView(){
     el('div', {class:'panel'}, el('h2', {}, 'Saved sessions'), el('ul', {class:'list'}, byDate().reverse().map(s => {
       const ps = sorted(Object.keys(s.counts).map(player).filter(Boolean));
       return el('li', {}, el('details', {}, el('summary', {}, el('b', {}, when(s)), s.note ? ' · ' + s.note : ''),
-        statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]])),
+        statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]]), ['Team', sum(Object.values(s.counts))]),
         el('p', {}), el('button', {class:'btn danger', onclick:() => deleteSession(s.id)}, 'Delete session')));
     })))
   ].filter(Boolean);
@@ -433,10 +436,11 @@ async function deleteSession(id){
   if(db.current.savedId === id) db.current = {log:[], savedId:null};
   store(); render();
 }
-function statTable(head, rows){
+function statTable(head, rows, foot){
+  const line = ([n, c]) => el('tr', {}, el('td', {}, n), c.map(x => el('td', {}, String(x))), el('td', {}, String(total(c))), el('td', {}, el('b', {}, avg(c))), el('td', {}, zero(c)));
   return el('div', {class:'scroll'}, el('table', {},
     el('thead', {}, el('tr', {}, [head, '0s', '1s', '2s', '3s', 'Att', 'Avg', '0%'].map(t => el('th', {scope:'col'}, t)))),
-    el('tbody', {}, rows.map(([n, c]) => el('tr', {}, el('td', {}, n), c.map(x => el('td', {}, String(x))), el('td', {}, String(total(c))), el('td', {}, el('b', {}, avg(c))), el('td', {}, zero(c)))))));
+    el('tbody', {}, rows.map(line)), foot && el('tfoot', {}, line(foot))));
 }
 function playerView(id){
   const p = player(id);
