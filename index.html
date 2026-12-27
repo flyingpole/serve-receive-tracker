@@ -408,6 +408,7 @@ async function removePlayer(id){
   store(); render();
 }
 
+const teamCounts = s => sum(Object.values(s.counts));
 const playerSessions = id => byDate().filter(s => s.counts[id]);
 function historyView(){
   if(!db.sessions.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'),
@@ -418,13 +419,15 @@ function historyView(){
       el('span', {}, ss.length ? `${total(c)} att · ${avg(c)} avg · ${zero(c)} zero` : 'No sessions')));
   };
   const act = sorted(db.players.filter(p => p.active)), old = sorted(db.players.filter(p => !p.active && playerSessions(p.id).length));
+  const rated = byDate().filter(s => total(teamCounts(s)));
   return [
+    rated.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Team average by session'), chart(rated, teamCounts)),
     act.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Players'), el('ul', {class:'list'}, act.map(item))),
     old.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Former players'), el('ul', {class:'list'}, old.map(item))),
     el('div', {class:'panel'}, el('h2', {}, 'Saved sessions'), el('ul', {class:'list'}, byDate().reverse().map(s => {
       const ps = sorted(Object.keys(s.counts).map(player).filter(Boolean));
       return el('li', {}, el('details', {}, el('summary', {}, el('b', {}, when(s)), s.note ? ' · ' + s.note : ''),
-        statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]]), ['Team', sum(Object.values(s.counts))]),
+        statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]]), ['Team', teamCounts(s)]),
         el('p', {}), el('button', {class:'btn danger', onclick:() => deleteSession(s.id)}, 'Delete session')));
     })))
   ].filter(Boolean);
@@ -450,15 +453,17 @@ function playerView(id){
   const stat = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
   return [
     el('div', {class:'panel'}, el('dl', {class:'stats'}, stat('Serve receive average', avg(c)), stat('0% (zero passes)', zero(c)), stat('Attempts', String(total(c))), stat('Sessions', String(ss.length)))),
-    el('div', {class:'panel'}, el('h2', {}, 'Average by session'), chart(ss, id)),
+    el('div', {class:'panel'}, el('h2', {}, 'Average by session'), chart(ss, s => s.counts[id])),
     el('div', {class:'panel'}, el('h2', {}, 'Sessions'), statTable('Date', [...ss].reverse().map(s => [when(s) + (s.note ? ' · ' + s.note : ''), s.counts[id]])))
   ];
 }
-function chart(ss, id){
+let drawn;   // what the graph on screen shows, so it can be redrawn when the screen turns
+function chart(ss, countsOf){
+  drawn = [ss, countsOf];
   const W = Math.max(280, Math.min(780, document.documentElement.clientWidth - 40)), H = 230, L = 26, R = 34, T = 16, B = 28;
   const n = ss.length, x = i => n === 1 ? (L + W - R) / 2 : L + 10 + i * (W - L - R - 10) / (n - 1), y = v => T + (3 - v) * (H - T - B) / 3;
-  const pts = ss.map((s, i) => ({s, c:s.counts[id], x:x(i), y:y(avgNum(s.counts[id]))}));
-  const g = svg('svg', {viewBox:`0 0 ${W} ${H}`, role:'img', tabindex:'0', 'aria-label':'Line graph of serve receive average by session, on a 0 to 3 scale. The same values are in the table below.'});
+  const pts = ss.map((s, i) => ({s, c:countsOf(s), x:x(i), y:y(avgNum(countsOf(s)))}));
+  const g = svg('svg', {viewBox:`0 0 ${W} ${H}`, role:'img', tabindex:'0', 'aria-label':'Line graph of serve receive average by session, on a 0 to 3 scale. The same values are listed below.'});
   for(let v = 0; v <= 3; v++) g.append(svg('line', {x1:L, x2:W-R, y1:y(v), y2:y(v), stroke:'var(--line)'}), svg('text', {x:L-8, y:y(v)+4, 'text-anchor':'end'}, String(v)));
   const step = Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 52)));
   pts.forEach((p, i) => { if((n - 1 - i) % step === 0) g.append(svg('text', {x:p.x, y:H-8, 'text-anchor':'middle'}, fmt(p.s.date, true))); });
@@ -519,7 +524,7 @@ $('menu').onclick = e => {
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 addEventListener('storage', e => { if(e.key === KEY){ db = load(); render(); } });
 let lastW = innerWidth;
-addEventListener('resize', () => { if(innerWidth !== lastW){ lastW = innerWidth; if(route().startsWith('player/')) render(); } });
+addEventListener('resize', () => { if(innerWidth !== lastW){ lastW = innerWidth; const c = $('main').querySelector('.chart'); if(c) c.replaceWith(chart(...drawn)); } });
 if(db.current.log.length){ record(); store(); }   // counts left over from the version with manual saving
 render();
 if(loadProblem) toast('Saved data could not be read. A copy was kept on this device.');
