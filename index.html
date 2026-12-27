@@ -111,8 +111,8 @@ dialog label{margin-bottom:12px}
     <button id="menuBtn" aria-expanded="false" aria-controls="menu">Menu</button>
   </div>
   <div id="menu" hidden>
-    <button data-act="save">Save session</button>
     <button data-act="reset">Reset counts to zero</button>
+    <button data-act="note">Add session note</button>
     <hr>
     <button data-act="track">Track practice</button>
     <button data-act="history">History</button>
@@ -134,15 +134,15 @@ const $ = id => document.getElementById(id);
 
 /* ---------- data ----------
    players:  {id, first, last, active}
-   sessions: {id, date:'YYYY-MM-DD', note, counts:{playerId:[n0,n1,n2,n3]}}
-   current:  {log:[[playerId, rating],...], savedId, dirty}               */
-const blank = () => ({version:1, players:[], sessions:[], current:{log:[], savedId:null, dirty:false}});
+   sessions: {id, date:'YYYY-MM-DD', time:'HH:MM' (first rating; absent in old data), note, counts:{playerId:[n0,n1,n2,n3]}}
+   current:  {log:[[playerId, rating],...], savedId}   savedId is the session being recorded */
+const blank = () => ({version:1, players:[], sessions:[], current:{log:[], savedId:null}});
 
 function valid(d){
   const okId = v => typeof v === 'string' && v.length > 0;
   return !!d && d.version === 1 && Array.isArray(d.players) && Array.isArray(d.sessions) && !!d.current && Array.isArray(d.current.log)
     && d.players.every(p => p && okId(p.id) && typeof p.first === 'string' && typeof p.last === 'string')
-    && d.sessions.every(s => s && okId(s.id) && /^\d{4}-\d\d-\d\d$/.test(s.date) && s.counts && typeof s.counts === 'object'
+    && d.sessions.every(s => s && okId(s.id) && /^\d{4}-\d\d-\d\d$/.test(s.date) && (s.time === undefined || /^\d\d:\d\d$/.test(s.time)) && s.counts && typeof s.counts === 'object'
       && Object.values(s.counts).every(c => Array.isArray(c) && c.length === 4 && c.every(n => Number.isInteger(n) && n >= 0)))
     && d.current.log.every(e => Array.isArray(e) && okId(e[0]) && [0,1,2,3].includes(e[1]));
 }
@@ -161,9 +161,10 @@ function load(){
   return blank();
 }
 let db = load();
+let stored = true;
 function store(){
-  try{ localStorage.setItem(KEY, JSON.stringify(db)); return true; }
-  catch(e){ toast('Could not save on this device. Browser storage is full or blocked.'); return false; }
+  try{ localStorage.setItem(KEY, JSON.stringify(db)); return stored = true; }
+  catch(e){ stored = false; toast('Could not save on this device. Browser storage is full or blocked.'); return false; }
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const nameOf = p => p.last ? p.first + ' ' + p.last : p.first;
@@ -179,12 +180,32 @@ function currentCounts(){
   for(const [id, r] of db.current.log) (m[id] ||= [0,0,0,0])[r]++;
   return m;
 }
-const byDate = () => db.sessions.map((s, i) => [s, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(x => x[0]);
+const byDate = () => db.sessions.map((s, i) => [s, i]).sort((a, b) => (a[0].date + (a[0].time || '')).localeCompare(b[0].date + (b[0].time || '')) || a[1] - b[1]).map(x => x[0]);
 const sum = list => list.reduce((t, c) => t.map((n, i) => n + c[i]), [0,0,0,0]);
 function today(){ const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'); }
 function fmt(iso, short){
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m-1, d).toLocaleDateString(undefined, short ? {month:'numeric', day:'numeric'} : {month:'short', day:'numeric', year:'numeric'});
+}
+const nowTime = () => { const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+function when(s){
+  if(!s.time) return fmt(s.date);
+  const [h, m] = s.time.split(':').map(Number);
+  return fmt(s.date) + ', ' + new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'});
+}
+const currentSession = () => db.sessions.find(s => s.id === db.current.savedId);
+/* Copies the live counts into their history session. The first rating after a reset
+   creates that session, named by date and time; undoing every rating removes it. */
+function record(){
+  const s = currentSession();
+  if(!db.current.log.length){
+    if(s) db.sessions = db.sessions.filter(x => x !== s);
+    db.current.savedId = null;
+  } else if(s) s.counts = currentCounts();
+  else {
+    const n = {id:uid(), date:today(), time:nowTime(), note:'', counts:currentCounts()};
+    db.sessions.push(n); db.current.savedId = n.id;
+  }
 }
 
 /* ---------- DOM helpers ---------- */
@@ -217,35 +238,24 @@ function ask({title, text, body, ok, danger}){
 }
 
 /* ---------- actions ---------- */
-async function saveSession(){
-  if(!db.current.log.length) return toast('Nothing to save yet. Rate some passes first.');
-  const prev = db.sessions.find(s => s.id === db.current.savedId);
-  const date = el('input', {type:'date', required:true, value: prev ? prev.date : today()});
-  const note = el('input', {type:'text', maxlength:60, value: prev ? prev.note || '' : '', autocomplete:'off'});
-  const yes = await ask({
-    title: prev ? 'Update saved session' : 'Save session',
-    text: prev ? 'This practice is already saved. Saving again updates it with the latest counts.' : null,
-    body: [el('label', {}, 'Date', date), el('label', {}, 'Note (optional)', note)],
-    ok: prev ? 'Update' : 'Save'});
-  if(!yes) return;
-  const backup = JSON.stringify(db);
-  const s = {id: prev ? prev.id : uid(), date: date.value, note: note.value.trim(), counts: currentCounts()};
-  if(prev) db.sessions[db.sessions.indexOf(prev)] = s; else db.sessions.push(s);
-  db.current.savedId = s.id; db.current.dirty = false;
-  if(store()) toast('Session saved. Reset counts when you start the next practice.');
-  else db = JSON.parse(backup);
+async function editNote(){
+  const s = currentSession();
+  if(!s) return toast('Rate a pass first. That starts the session.');
+  const note = el('input', {type:'text', maxlength:60, value:s.note || '', autocomplete:'off'});
+  if(!await ask({title:'Session note', text:when(s), body:[el('label', {}, 'Note', note)], ok:'Save note'})) return;
+  const live = db.sessions.find(x => x.id === s.id);
+  if(live){ live.note = note.value.trim(); if(store()) toast('Note saved.'); }
   render();
 }
 async function resetCounts(){
-  if(!db.current.log.length) return toast('Counts are already at zero.');
-  const lost = db.current.dirty;
-  if(!await ask({title:'Reset counts to zero?', danger:lost, ok: lost ? 'Reset without saving' : 'Reset',
-    text: lost ? 'This practice has ratings that are not saved. Resetting erases them.' : 'This practice is saved, so its history is kept.'})) return;
-  db.current = {log:[], savedId:null, dirty:false};
+  const s = currentSession();
+  if(!s) return toast('Counts are already at zero.');
+  if(!await ask({title:'Reset counts to zero?', ok:'Reset', text:`${when(s)} stays in History. The next rating starts a new session.`})) return;
+  db.current = {log:[], savedId:null};
   store(); render();
 }
-function rate(id, r){ db.current.log.push([id, r]); db.current.dirty = true; store(); refreshCounts(); }
-$('undo').onclick = () => { if(db.current.log.pop()){ db.current.dirty = db.current.log.length > 0 || !!db.current.savedId; store(); refreshCounts(); } };
+function rate(id, r){ db.current.log.push([id, r]); record(); store(); refreshCounts(); }
+$('undo').onclick = () => { if(db.current.log.pop()){ record(); store(); refreshCounts(); } };
 
 function exportData(){
   const url = URL.createObjectURL(new Blob([JSON.stringify(db)], {type:'application/json'}));
@@ -259,7 +269,7 @@ $('file').onchange = async e => {
   if(!valid(d)) return toast('That file is not a Serve Receive backup.');
   if(!await ask({title:'Restore this backup?', danger:true, ok:'Replace data',
     text:`It has ${d.players.length} players and ${d.sessions.length} sessions. It replaces everything now on this device.`})) return;
-  const old = db; db = d;
+  const old = db; db = d; record();
   if(store()) toast('Backup restored.'); else db = old;
   render();
 };
@@ -326,10 +336,10 @@ function refreshCounts(){
     cells[id].att.textContent = total(c); cells[id].avg.textContent = avg(c); cells[id].zero.textContent = zero(c);
   }
   const log = db.current.log, e = log[log.length - 1];
-  $('last').hidden = !Object.keys(cells).length || (!e && !db.current.savedId);
+  $('last').hidden = !Object.keys(cells).length || !e;
   const p = e && player(e[0]);
-  $('lastText').textContent = (e ? `Last: ${p ? nameOf(p) : 'Player'}, ${e[1]}. ` : '') + (db.current.dirty ? 'Not saved to history yet.' : 'Saved.');
-  $('undo').disabled = !e;
+  const s = currentSession();
+  $('lastText').textContent = e && s ? `Last: ${p ? nameOf(p) : 'Player'}, ${e[1]}. ` + (stored ? `Saved to ${when(s)}.` : 'NOT SAVED: browser storage is full or blocked.') : '';
 }
 
 const hasData = id => db.sessions.some(s => s.counts[id]) || db.current.log.some(e => e[0] === id);
@@ -387,7 +397,7 @@ async function removePlayer(id){
 const playerSessions = id => byDate().filter(s => s.counts[id]);
 function historyView(){
   if(!db.sessions.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'),
-    el('p', {}, 'Rate passes during practice, then choose Save session from the menu.'))];
+    el('p', {}, 'Sessions are saved here automatically as you rate passes.'))];
   const item = p => {
     const ss = playerSessions(p.id), c = sum(ss.map(s => s.counts[p.id]));
     return el('li', {}, el('a', {class:'item', href:'#player/' + p.id}, el('b', {}, nameOf(p)),
@@ -399,7 +409,7 @@ function historyView(){
     old.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Former players'), el('ul', {class:'list'}, old.map(item))),
     el('div', {class:'panel'}, el('h2', {}, 'Saved sessions'), el('ul', {class:'list'}, byDate().reverse().map(s => {
       const ps = sorted(Object.keys(s.counts).map(player).filter(Boolean));
-      return el('li', {}, el('details', {}, el('summary', {}, el('b', {}, fmt(s.date)), s.note ? ' · ' + s.note : ''),
+      return el('li', {}, el('details', {}, el('summary', {}, el('b', {}, when(s)), s.note ? ' · ' + s.note : ''),
         statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]])),
         el('p', {}), el('button', {class:'btn danger', onclick:() => deleteSession(s.id)}, 'Delete session')));
     })))
@@ -407,9 +417,9 @@ function historyView(){
 }
 async function deleteSession(id){
   const s = db.sessions.find(x => x.id === id);
-  if(!await ask({title:'Delete this session?', danger:true, ok:'Delete', text:`${fmt(s.date)} will be removed from every player's history. This cannot be undone.`})) return;
+  if(!await ask({title:'Delete this session?', danger:true, ok:'Delete', text:`${when(s)} will be removed from every player's history. This cannot be undone.` + (id === db.current.savedId ? ' It is the session you are recording now, so the counts go back to zero too.' : '')})) return;
   db.sessions = db.sessions.filter(x => x.id !== id);
-  if(db.current.savedId === id){ db.current.savedId = null; db.current.dirty = db.current.log.length > 0; }
+  if(db.current.savedId === id) db.current = {log:[], savedId:null};
   store(); render();
 }
 function statTable(head, rows){
@@ -421,12 +431,12 @@ function playerView(id){
   const p = player(id);
   if(!p) return [el('div', {class:'panel'}, 'Player not found.')];
   const ss = playerSessions(id), c = sum(ss.map(s => s.counts[id]));
-  if(!ss.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'), el('p', {}, `${nameOf(p)}'s average and graph appear here after you save a session.`))];
+  if(!ss.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'), el('p', {}, `${nameOf(p)}'s average and graph appear here once they have a rating.`))];
   const stat = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
   return [
     el('div', {class:'panel'}, el('dl', {class:'stats'}, stat('Serve receive average', avg(c)), stat('0% (zero passes)', zero(c)), stat('Attempts', String(total(c))), stat('Sessions', String(ss.length)))),
     el('div', {class:'panel'}, el('h2', {}, 'Average by session'), chart(ss, id)),
-    el('div', {class:'panel'}, el('h2', {}, 'Sessions'), statTable('Date', [...ss].reverse().map(s => [fmt(s.date) + (s.note ? ' · ' + s.note : ''), s.counts[id]])))
+    el('div', {class:'panel'}, el('h2', {}, 'Sessions'), statTable('Date', [...ss].reverse().map(s => [when(s) + (s.note ? ' · ' + s.note : ''), s.counts[id]])))
   ];
 }
 function chart(ss, id){
@@ -449,7 +459,7 @@ function chart(ss, id){
     at = i; const p = pts[i], k = g.getBoundingClientRect().width / W;
     hair.setAttribute('x1', p.x); hair.setAttribute('x2', p.x); dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
     hair.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
-    tip.replaceChildren(el('b', {}, avg(p.c) + ' avg'), el('br'), `${fmt(p.s.date)}`, el('br'), `${total(p.c)} att, ${zero(p.c)} zero`);
+    tip.replaceChildren(el('b', {}, avg(p.c) + ' avg'), el('br'), when(p.s), el('br'), `${total(p.c)} att, ${zero(p.c)} zero`);
     tip.hidden = false;
     const half = tip.offsetWidth / 2;
     tip.style.left = Math.max(half, Math.min(box.clientWidth - half, p.x * k)) + 'px';
@@ -489,12 +499,13 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('menu').
 $('menu').onclick = e => {
   const a = e.target.dataset.act; if(!a) return;
   setMenu(false);
-  ({save:saveSession, reset:resetCounts, track:() => go(''), history:() => go('history'), roster:() => go('roster'), export:exportData, import:() => $('file').click()})[a]();
+  ({note:editNote, reset:resetCounts, track:() => go(''), history:() => go('history'), roster:() => go('roster'), export:exportData, import:() => $('file').click()})[a]();
 };
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 addEventListener('storage', e => { if(e.key === KEY){ db = load(); render(); } });
 let lastW = innerWidth;
 addEventListener('resize', () => { if(innerWidth !== lastW){ lastW = innerWidth; if(route().startsWith('player/')) render(); } });
+if(db.current.log.length){ record(); store(); }   // counts left over from the version with manual saving
 render();
 if(loadProblem) toast('Saved data could not be read. A copy was kept on this device.');
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
