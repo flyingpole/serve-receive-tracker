@@ -48,7 +48,10 @@ p{margin:0 0 10px}
 /* tracker */
 .track{background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,64px) 48px 56px 56px;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--line)}
-.row.top{border-top:0;color:var(--muted);font-size:13px;font-weight:600;padding-block:7px}
+.row.top{border-top:0;color:var(--muted);font-size:13px;font-weight:600;padding-block:0}
+.sort{background:none;border:0;padding:0;min-height:40px;font-weight:600;text-align:right;white-space:nowrap}
+.sort:first-child{text-align:left}
+.sort[aria-pressed=true]{color:var(--ink);font-weight:700}
 .row>span{text-align:right;font-variant-numeric:tabular-nums}
 .row .avg{font-weight:700}
 .name{background:none;border:0;padding:0;min-height:48px;text-align:left;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
@@ -263,23 +266,58 @@ $('file').onchange = async e => {
 
 /* ---------- views ---------- */
 let cells = {};
+/* Rows only move when a header is tapped (or the screen is reopened), never while rating. */
+const sort = {by:'name', dir:1};
+const FIRST_DIR = {name:1, avg:-1, zero:1};   // A-Z, highest average, lowest 0%
+function sortPlayers(list){
+  const counts = currentCounts();
+  const val = p => { const c = counts[p.id]; return !c ? null : sort.by === 'avg' ? avgNum(c) : c[0] / total(c); };
+  return [...list].sort((a, b) => {
+    if(sort.by === 'name') return sort.dir * cmp(a, b);
+    const x = val(a), y = val(b);
+    if(x === null || y === null) return (x === null) - (y === null) || cmp(a, b);   // no attempts: always last
+    return sort.dir * (x - y) || cmp(a, b);
+  });
+}
 function trackView(){
   const counts = currentCounts();
   // A player taken off the roster mid-practice stays visible while they have counts.
-  const list = sorted(db.players.filter(p => p.active || counts[p.id]));
+  const list = sortPlayers(db.players.filter(p => p.active || counts[p.id]));
   if(!list.length) return [el('div', {class:'panel'}, el('h2', {}, 'Add your team'),
     el('p', {}, 'Enter your roster once and it will be here every practice.'),
     el('button', {class:'btn primary', onclick:() => go('roster')}, 'Add players'))];
   cells = {};
-  const rows = list.map(p => {
+  const rowOf = {};
+  list.forEach(p => {
     const c = cells[p.id] = {att:el('span'), avg:el('span', {class:'avg'}), zero:el('span')};
-    return el('div', {class:'row', role:'group', 'aria-label':nameOf(p)},
+    rowOf[p.id] = el('div', {class:'row', role:'group', 'aria-label':nameOf(p)},
       el('button', {class:'name', title:nameOf(p) + ': view history', onclick:() => go('player/' + p.id)}, nameOf(p)),
       [0,1,2,3].map(r => el('button', {class:'rate r' + r, 'aria-label':`${nameOf(p)}, rate ${r}`, onclick:() => rate(p.id, r)}, String(r))),
       c.att, c.avg, c.zero);
   });
-  return [el('div', {class:'track'},
-    el('div', {class:'row top'}, el('div', {}, 'Player'), el('div'), el('div'), el('div'), el('div'), el('span', {}, 'Att'), el('span', {}, 'Avg'), el('span', {}, '0%')), rows)];
+  const body = el('div', {}, list.map(p => rowOf[p.id]));
+  let shown = list.map(p => p.id).join();
+  const heads = {};
+  const mark = () => { for(const k in heads){
+    const on = sort.by === k, up = sort.dir === 1;
+    heads[k].b.textContent = heads[k].t + (on ? (up ? '▴' : '▾') : '');
+    heads[k].b.setAttribute('aria-pressed', on);
+    heads[k].b.setAttribute('aria-label', `Sort by ${heads[k].say}` + (on ? (up ? ', ascending' : ', descending') : ''));
+  } };
+  const place = () => { const next = sortPlayers(list); shown = next.map(p => p.id).join(); body.append(...next.map(p => rowOf[p.id])); };
+  const head = (k, t, say) => {
+    const b = el('button', {class:'sort', onclick:() => {
+      if(sort.by !== k){ sort.by = k; sort.dir = FIRST_DIR[k]; }
+      // Ratings since the last sort: the first tap refreshes the order, the next one reverses it.
+      else if(sortPlayers(list).map(p => p.id).join() === shown) sort.dir *= -1;
+      place(); mark();
+    }});
+    heads[k] = {b, t, say};
+    return b;
+  };
+  const top = el('div', {class:'row top'}, head('name', 'Player', 'first name'), el('div'), el('div'), el('div'), el('div'), el('span', {}, 'Att'), head('avg', 'Avg', 'average'), head('zero', '0%', '0 percent'));
+  mark();
+  return [el('div', {class:'track'}, top, body)];
 }
 function refreshCounts(){
   const counts = currentCounts();
