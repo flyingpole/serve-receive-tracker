@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Serve Receive Tracker</title>
+<meta name="description" content="Track 0-3 serve receive ratings for each player during volleyball practice.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#14304f">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f1f4f7;--surface:#fff;--ink:#17202a;--muted:#59636e;--line:#d5dce3;
+  --head:#14304f;--accent:#1f5fae;--danger:#b3261e;--series:#257de0;
+  --r0:#b3261e;--r1:#a35600;--r2:#1f5fae;--r3:#1b7a3d;
+}
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;
+  --bg:#10151b;--surface:#191f27;--ink:#eef2f6;--muted:#a3aeba;--line:#333d49;
+  --head:#0c1e33;--accent:#7db4f5;--danger:#ff9b92;--series:#338ced;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header{position:sticky;top:0;z-index:10;background:var(--head);color:#fff;padding-top:env(safe-area-inset-top)}
+.bar{max-width:820px;margin:auto;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 8px 0 12px}
+.bar h1{font-size:18px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar button{background:transparent;border:1px solid #ffffff66;color:#fff;border-radius:8px;min-height:40px;padding:0 14px;font-weight:600}
+.bar button:focus-visible{outline-color:#fff}
+#menu{position:absolute;right:max(8px,calc(50% - 402px));top:calc(100% + 4px);width:250px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0005;padding:6px}
+#menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:11px 12px}
+#menu button:hover{background:var(--bg)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+main{max-width:820px;margin:auto;padding:8px 8px calc(90px + env(safe-area-inset-bottom))}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+h2{font-size:18px;margin:0 0 10px}
+p{margin:0 0 10px}
+.muted{color:var(--muted);font-size:14px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;min-height:44px;padding:0 16px;font-weight:600}
+.btn.primary{background:#1f5fae;border-color:#1f5fae;color:#fff}
+.btn.danger{color:var(--danger)}
+
+/* tracker */
+.track{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,64px) 48px 56px 56px;gap:6px;align-items:center;padding:5px 10px;border-top:1px solid var(--line)}
+.row.top{border-top:0;color:var(--muted);font-size:13px;font-weight:600;padding-block:7px}
+.row>span{text-align:right;font-variant-numeric:tabular-nums}
+.row .avg{font-weight:700}
+.name{background:none;border:0;padding:0;min-height:48px;text-align:left;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.rate{border:0;border-radius:8px;height:48px;padding:0;color:#fff;font-size:20px;font-weight:700}
+.rate:active{filter:brightness(1.35);transform:scale(.95)}
+.r0{background:var(--r0)}.r1{background:var(--r1)}.r2{background:var(--r2)}.r3{background:var(--r3)}
+@media(max-width:600px){
+  main{padding-inline:4px}
+  .row{grid-template-columns:minmax(0,1fr) repeat(4,40px) 25px 33px 38px;gap:3px;padding-inline:6px}
+  .row.top{font-size:12px}
+  .row>span,.name{font-size:14px}
+}
+@media(max-width:350px){.row{grid-template-columns:minmax(0,1fr) repeat(4,34px) 22px 31px 36px;gap:2px}}
+#last{position:fixed;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+#last div{max-width:796px;margin:auto;display:flex;align-items:center;gap:12px}
+#last p{flex:1;margin:0;min-width:0;font-size:14px}
+
+/* forms and lists */
+form.add{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{font-size:14px;font-weight:600;display:block}
+label input{display:block;width:100%;margin-top:4px;font-size:16px;font-weight:400;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
+.fn{flex:1 1 150px}.li{flex:0 0 96px}
+.err{color:var(--danger);font-size:14px;margin:8px 0 0}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+ul.list li:first-child{border-top:0}
+ul.list .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+a.item{display:flex;flex:1;gap:12px;min-height:44px;align-items:center;color:inherit;text-decoration:none}
+a.item b{flex:1}
+a.item span{font-variant-numeric:tabular-nums;font-size:14px;color:var(--muted)}
+details{flex:1;min-width:0}summary{cursor:pointer;padding:10px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:right;padding:8px 6px;border-top:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);border-top:0;font-weight:600}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+.stats{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}
+.stats div{display:flex;flex-direction:column-reverse}
+.stats dt{color:var(--muted);font-size:14px}.stats dd{margin:0;font-size:28px;font-weight:700;line-height:1.2}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--muted);font-size:12px}
+.chart .val{fill:var(--ink);font-weight:700;font-size:13px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);border-radius:6px;padding:6px 9px;font-size:13px;line-height:1.35;white-space:nowrap;transform:translate(-50%,calc(-100% - 12px))}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px;width:min(400px,calc(100vw - 24px))}
+dialog::backdrop{background:#0008}
+dialog label{margin-bottom:12px}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;width:max-content;max-width:calc(100vw - 24px);z-index:20}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <button id="back" hidden>Back</button>
+    <h1 id="title">Serve Receive</h1>
+    <button id="menuBtn" aria-expanded="false" aria-controls="menu">Menu</button>
+  </div>
+  <div id="menu" hidden>
+    <button data-act="save">Save session</button>
+    <button data-act="reset">Reset counts to zero</button>
+    <hr>
+    <button data-act="track">Track practice</button>
+    <button data-act="history">History</button>
+    <button data-act="roster">Team roster</button>
+    <hr>
+    <button data-act="export">Download backup</button>
+    <button data-act="import">Restore backup</button>
+  </div>
+</header>
+<main id="main"></main>
+<div id="last" hidden><div><p id="lastText" aria-live="polite"></p><button class="btn" id="undo">Undo</button></div></div>
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script>
+'use strict';
+const KEY = 'flyingpole_serve_receive_v1';
+const $ = id => document.getElementById(id);
+
+/* ---------- data ----------
+   players:  {id, first, last, active}
+   sessions: {id, date:'YYYY-MM-DD', note, counts:{playerId:[n0,n1,n2,n3]}}
+   current:  {log:[[playerId, rating],...], savedId, dirty}               */
+const blank = () => ({version:1, players:[], sessions:[], current:{log:[], savedId:null, dirty:false}});
+
+function valid(d){
+  const okId = v => typeof v === 'string' && v.length > 0;
+  return !!d && d.version === 1 && Array.isArray(d.players) && Array.isArray(d.sessions) && !!d.current && Array.isArray(d.current.log)
+    && d.players.every(p => p && okId(p.id) && typeof p.first === 'string' && typeof p.last === 'string')
+    && d.sessions.every(s => s && okId(s.id) && /^\d{4}-\d\d-\d\d$/.test(s.date) && s.counts && typeof s.counts === 'object'
+      && Object.values(s.counts).every(c => Array.isArray(c) && c.length === 4 && c.every(n => Number.isInteger(n) && n >= 0)))
+    && d.current.log.every(e => Array.isArray(e) && okId(e[0]) && [0,1,2,3].includes(e[1]));
+}
+let loadProblem = false;
+function load(){
+  let raw = null;
+  try{
+    raw = localStorage.getItem(KEY);
+    if(raw === null) return blank();
+    const d = JSON.parse(raw);
+    if(valid(d)) return d;
+  }catch(e){}
+  // Never overwrite data we could not read: keep a copy first.
+  try{ if(raw) localStorage.setItem(KEY + '_unreadable', raw); }catch(e){}
+  loadProblem = true;
+  return blank();
+}
+let db = load();
+function store(){
+  try{ localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+  catch(e){ toast('Could not save on this device. Browser storage is full or blocked.'); return false; }
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const nameOf = p => p.last ? p.first + ' ' + p.last : p.first;
+const cmp = (a, b) => a.first.localeCompare(b.first, undefined, {sensitivity:'base'}) || a.last.localeCompare(b.last, undefined, {sensitivity:'base'});
+const sorted = list => [...list].sort(cmp);
+const player = id => db.players.find(p => p.id === id);
+const total = c => c[0] + c[1] + c[2] + c[3];
+const avgNum = c => (c[1] + 2 * c[2] + 3 * c[3]) / total(c);
+const avg = c => total(c) ? avgNum(c).toFixed(2) : '–';
+const zero = c => total(c) ? Math.round(100 * c[0] / total(c)) + '%' : '–';
+function currentCounts(){
+  const m = {};
+  for(const [id, r] of db.current.log) (m[id] ||= [0,0,0,0])[r]++;
+  return m;
+}
+const byDate = () => db.sessions.map((s, i) => [s, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(x => x[0]);
+const sum = list => list.reduce((t, c) => t.map((n, i) => n + c[i]), [0,0,0,0]);
+function today(){ const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'); }
+function fmt(iso, short){
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m-1, d).toLocaleDateString(undefined, short ? {month:'numeric', day:'numeric'} : {month:'short', day:'numeric', year:'numeric'});
+}
+
+/* ---------- DOM helpers ---------- */
+function put(e, attrs, kids){
+  for(const [k, v] of Object.entries(attrs || {})){
+    if(k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if(v === true) e.setAttribute(k, '');
+    else if(v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat().filter(k => k != null && k !== false));
+  return e;
+}
+const el = (tag, attrs, ...kids) => put(document.createElement(tag), attrs, kids);
+const svg = (tag, attrs, ...kids) => put(document.createElementNS('http://www.w3.org/2000/svg', tag), attrs, kids);
+let toastTimer;
+function toast(msg){ $('toast').textContent = msg; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 3500); }
+/* Resolves true if confirmed. */
+function ask({title, text, body, ok, danger}){
+  return new Promise(res => {
+    const d = $('dlg');
+    $('dlgForm').replaceChildren(
+      el('h2', {}, title), ...(text ? [el('p', {}, text)] : []), ...(body || []),
+      el('div', {class:'acts'},
+        el('button', {class:'btn', type:'button', onclick:() => d.close('')}, 'Cancel'),
+        el('button', {class:'btn ' + (danger ? 'danger' : 'primary'), value:'ok'}, ok)));
+    d.returnValue = '';
+    d.onclose = () => res(d.returnValue === 'ok');
+    d.showModal();
+  });
+}
+
+/* ---------- actions ---------- */
+async function saveSession(){
+  if(!db.current.log.length) return toast('Nothing to save yet. Rate some passes first.');
+  const prev = db.sessions.find(s => s.id === db.current.savedId);
+  const date = el('input', {type:'date', required:true, value: prev ? prev.date : today()});
+  const note = el('input', {type:'text', maxlength:60, value: prev ? prev.note || '' : '', autocomplete:'off'});
+  const yes = await ask({
+    title: prev ? 'Update saved session' : 'Save session',
+    text: prev ? 'This practice is already saved. Saving again updates it with the latest counts.' : null,
+    body: [el('label', {}, 'Date', date), el('label', {}, 'Note (optional)', note)],
+    ok: prev ? 'Update' : 'Save'});
+  if(!yes) return;
+  const backup = JSON.stringify(db);
+  const s = {id: prev ? prev.id : uid(), date: date.value, note: note.value.trim(), counts: currentCounts()};
+  if(prev) db.sessions[db.sessions.indexOf(prev)] = s; else db.sessions.push(s);
+  db.current.savedId = s.id; db.current.dirty = false;
+  if(store()) toast('Session saved. Reset counts when you start the next practice.');
+  else db = JSON.parse(backup);
+  render();
+}
+async function resetCounts(){
+  if(!db.current.log.length) return toast('Counts are already at zero.');
+  const lost = db.current.dirty;
+  if(!await ask({title:'Reset counts to zero?', danger:lost, ok: lost ? 'Reset without saving' : 'Reset',
+    text: lost ? 'This practice has ratings that are not saved. Resetting erases them.' : 'This practice is saved, so its history is kept.'})) return;
+  db.current = {log:[], savedId:null, dirty:false};
+  store(); render();
+}
+function rate(id, r){ db.current.log.push([id, r]); db.current.dirty = true; store(); refreshCounts(); }
+$('undo').onclick = () => { if(db.current.log.pop()){ db.current.dirty = db.current.log.length > 0 || !!db.current.savedId; store(); refreshCounts(); } };
+
+function exportData(){
+  const url = URL.createObjectURL(new Blob([JSON.stringify(db)], {type:'application/json'}));
+  el('a', {href:url, download:'serve-receive-backup-' + today() + '.json'}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if(!f) return;
+  let d; try{ d = JSON.parse(await f.text()); }catch(_){}
+  if(!valid(d)) return toast('That file is not a Serve Receive backup.');
+  if(!await ask({title:'Restore this backup?', danger:true, ok:'Replace data',
+    text:`It has ${d.players.length} players and ${d.sessions.length} sessions. It replaces everything now on this device.`})) return;
+  const old = db; db = d;
+  if(store()) toast('Backup restored.'); else db = old;
+  render();
+};
+
+/* ---------- views ---------- */
+let cells = {};
+function trackView(){
+  const counts = currentCounts();
+  // A player taken off the roster mid-practice stays visible while they have counts.
+  const list = sorted(db.players.filter(p => p.active || counts[p.id]));
+  if(!list.length) return [el('div', {class:'panel'}, el('h2', {}, 'Add your team'),
+    el('p', {}, 'Enter your roster once and it will be here every practice.'),
+    el('button', {class:'btn primary', onclick:() => go('roster')}, 'Add players'))];
+  cells = {};
+  const rows = list.map(p => {
+    const c = cells[p.id] = {att:el('span'), avg:el('span', {class:'avg'}), zero:el('span')};
+    return el('div', {class:'row', role:'group', 'aria-label':nameOf(p)},
+      el('button', {class:'name', title:nameOf(p) + ': view history', onclick:() => go('player/' + p.id)}, nameOf(p)),
+      [0,1,2,3].map(r => el('button', {class:'rate r' + r, 'aria-label':`${nameOf(p)}, rate ${r}`, onclick:() => rate(p.id, r)}, String(r))),
+      c.att, c.avg, c.zero);
+  });
+  return [el('div', {class:'track'},
+    el('div', {class:'row top'}, el('div', {}, 'Player'), el('div'), el('div'), el('div'), el('div'), el('span', {}, 'Att'), el('span', {}, 'Avg'), el('span', {}, '0%')), rows)];
+}
+function refreshCounts(){
+  const counts = currentCounts();
+  for(const id in cells){
+    const c = counts[id] || [0,0,0,0];
+    cells[id].att.textContent = total(c); cells[id].avg.textContent = avg(c); cells[id].zero.textContent = zero(c);
+  }
+  const log = db.current.log, e = log[log.length - 1];
+  $('last').hidden = !Object.keys(cells).length || (!e && !db.current.savedId);
+  const p = e && player(e[0]);
+  $('lastText').textContent = (e ? `Last: ${p ? nameOf(p) : 'Player'}, ${e[1]}. ` : '') + (db.current.dirty ? 'Not saved to history yet.' : 'Saved.');
+  $('undo').disabled = !e;
+}
+
+const hasData = id => db.sessions.some(s => s.counts[id]) || db.current.log.some(e => e[0] === id);
+const clash = (first, last, except) => db.players.find(p => p.id !== except && cmp(p, {first, last}) === 0);
+const clean = v => v.trim().replace(/\s+/g, ' ');
+const cap = v => v.charAt(0).toUpperCase() + v.slice(1);
+function nameInputs(p){
+  return [el('input', {type:'text', required:true, maxlength:24, value:p ? p.first : '', autocomplete:'off', autocapitalize:'words'}),
+          el('input', {type:'text', required:true, maxlength:3, value:p ? p.last : '', autocomplete:'off', autocapitalize:'characters'})];
+}
+function rosterView(){
+  const [first, last] = nameInputs();
+  const err = el('p', {class:'err', role:'alert', hidden:true});
+  const ul = el('ul', {class:'list'}), h = el('h2');
+  const draw = () => {
+    const list = sorted(db.players.filter(p => p.active));
+    h.textContent = `Roster (${list.length})`;
+    ul.replaceChildren(...(list.length ? list.map(p => el('li', {}, el('b', {class:'grow'}, nameOf(p)),
+      el('button', {class:'btn', 'aria-label':'Edit ' + nameOf(p), onclick:() => editPlayer(p.id)}, 'Edit'),
+      el('button', {class:'btn danger', 'aria-label':'Remove ' + nameOf(p), onclick:() => removePlayer(p.id)}, 'Remove')))
+      : [el('li', {class:'muted'}, 'No players yet.')]));
+  };
+  const add = e => {
+    e.preventDefault();
+    const f = cap(clean(first.value)), l = cap(clean(last.value).replace(/\.$/, ''));
+    err.hidden = true;
+    if(!f || !l){ err.textContent = 'Enter a first name and last initial.'; err.hidden = false; return; }
+    const same = clash(f, l);
+    if(same && same.active){ err.textContent = `${nameOf(same)} is already on the roster. Add a second letter to the last initial to tell them apart.`; err.hidden = false; return; }
+    if(same){ same.active = true; toast(`${nameOf(same)} is back on the roster with their history.`); }
+    else db.players.push({id:uid(), first:f, last:l, active:true});
+    store(); first.value = last.value = ''; first.focus(); draw();
+  };
+  draw();
+  return [el('div', {class:'panel'}, el('h2', {}, 'Add player'),
+      el('form', {class:'add', onsubmit:add}, el('label', {class:'fn'}, 'First name', first), el('label', {class:'li'}, 'Last initial', last), el('button', {class:'btn primary'}, 'Add')), err),
+    el('div', {class:'panel'}, h, ul)];
+}
+async function editPlayer(id){
+  const [first, last] = nameInputs(player(id));
+  if(!await ask({title:'Edit player', ok:'Save', body:[el('label', {}, 'First name', first), el('label', {}, 'Last initial', last)]})) return;
+  const f = clean(first.value), l = clean(last.value), p = player(id);
+  if(!p || !f || !l) return;
+  if(clash(f, l, id)) return toast(`${f} ${l} is already used by another player.`);
+  p.first = f; p.last = l; store(); render();
+}
+async function removePlayer(id){
+  const p = player(id), keep = hasData(id);
+  if(!await ask({title:`Remove ${nameOf(p)}?`, danger:true, ok:'Remove',
+    text: keep ? 'They leave the roster. Their saved history stays under History.' : 'They have no ratings yet.'})) return;
+  if(keep) player(id).active = false; else db.players = db.players.filter(x => x.id !== id);
+  store(); render();
+}
+
+const playerSessions = id => byDate().filter(s => s.counts[id]);
+function historyView(){
+  if(!db.sessions.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'),
+    el('p', {}, 'Rate passes during practice, then choose Save session from the menu.'))];
+  const item = p => {
+    const ss = playerSessions(p.id), c = sum(ss.map(s => s.counts[p.id]));
+    return el('li', {}, el('a', {class:'item', href:'#player/' + p.id}, el('b', {}, nameOf(p)),
+      el('span', {}, ss.length ? `${total(c)} att · ${avg(c)} avg · ${zero(c)} zero` : 'No sessions')));
+  };
+  const act = sorted(db.players.filter(p => p.active)), old = sorted(db.players.filter(p => !p.active && playerSessions(p.id).length));
+  return [
+    act.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Players'), el('ul', {class:'list'}, act.map(item))),
+    old.length > 0 && el('div', {class:'panel'}, el('h2', {}, 'Former players'), el('ul', {class:'list'}, old.map(item))),
+    el('div', {class:'panel'}, el('h2', {}, 'Saved sessions'), el('ul', {class:'list'}, byDate().reverse().map(s => {
+      const ps = sorted(Object.keys(s.counts).map(player).filter(Boolean));
+      return el('li', {}, el('details', {}, el('summary', {}, el('b', {}, fmt(s.date)), s.note ? ' · ' + s.note : ''),
+        statTable('Player', ps.map(p => [nameOf(p), s.counts[p.id]])),
+        el('p', {}), el('button', {class:'btn danger', onclick:() => deleteSession(s.id)}, 'Delete session')));
+    })))
+  ].filter(Boolean);
+}
+async function deleteSession(id){
+  const s = db.sessions.find(x => x.id === id);
+  if(!await ask({title:'Delete this session?', danger:true, ok:'Delete', text:`${fmt(s.date)} will be removed from every player's history. This cannot be undone.`})) return;
+  db.sessions = db.sessions.filter(x => x.id !== id);
+  if(db.current.savedId === id){ db.current.savedId = null; db.current.dirty = db.current.log.length > 0; }
+  store(); render();
+}
+function statTable(head, rows){
+  return el('div', {class:'scroll'}, el('table', {},
+    el('thead', {}, el('tr', {}, [head, '0s', '1s', '2s', '3s', 'Att', 'Avg', '0%'].map(t => el('th', {scope:'col'}, t)))),
+    el('tbody', {}, rows.map(([n, c]) => el('tr', {}, el('td', {}, n), c.map(x => el('td', {}, String(x))), el('td', {}, String(total(c))), el('td', {}, el('b', {}, avg(c))), el('td', {}, zero(c)))))));
+}
+function playerView(id){
+  const p = player(id);
+  if(!p) return [el('div', {class:'panel'}, 'Player not found.')];
+  const ss = playerSessions(id), c = sum(ss.map(s => s.counts[id]));
+  if(!ss.length) return [el('div', {class:'panel'}, el('h2', {}, 'No saved sessions yet'), el('p', {}, `${nameOf(p)}'s average and graph appear here after you save a session.`))];
+  const stat = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
+  return [
+    el('div', {class:'panel'}, el('dl', {class:'stats'}, stat('Serve receive average', avg(c)), stat('0% (zero passes)', zero(c)), stat('Attempts', String(total(c))), stat('Sessions', String(ss.length)))),
+    el('div', {class:'panel'}, el('h2', {}, 'Average by session'), chart(ss, id)),
+    el('div', {class:'panel'}, el('h2', {}, 'Sessions'), statTable('Date', [...ss].reverse().map(s => [fmt(s.date) + (s.note ? ' · ' + s.note : ''), s.counts[id]])))
+  ];
+}
+function chart(ss, id){
+  const W = Math.max(280, Math.min(780, document.documentElement.clientWidth - 40)), H = 230, L = 26, R = 34, T = 16, B = 28;
+  const n = ss.length, x = i => n === 1 ? (L + W - R) / 2 : L + 10 + i * (W - L - R - 10) / (n - 1), y = v => T + (3 - v) * (H - T - B) / 3;
+  const pts = ss.map((s, i) => ({s, c:s.counts[id], x:x(i), y:y(avgNum(s.counts[id]))}));
+  const g = svg('svg', {viewBox:`0 0 ${W} ${H}`, role:'img', tabindex:'0', 'aria-label':'Line graph of serve receive average by session, on a 0 to 3 scale. The same values are in the table below.'});
+  for(let v = 0; v <= 3; v++) g.append(svg('line', {x1:L, x2:W-R, y1:y(v), y2:y(v), stroke:'var(--line)'}), svg('text', {x:L-8, y:y(v)+4, 'text-anchor':'end'}, String(v)));
+  const step = Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 52)));
+  pts.forEach((p, i) => { if((n - 1 - i) % step === 0) g.append(svg('text', {x:p.x, y:H-8, 'text-anchor':'middle'}, fmt(p.s.date, true))); });
+  g.append(svg('path', {d:pts.map((p, i) => (i ? 'L' : 'M') + p.x + ' ' + p.y).join(''), fill:'none', stroke:'var(--series)', 'stroke-width':2, 'stroke-linejoin':'round'}));
+  if(n <= 40) pts.forEach(p => g.append(svg('circle', {cx:p.x, cy:p.y, r:4.5, fill:'var(--series)', stroke:'var(--surface)', 'stroke-width':2})));
+  const end = pts[n-1];
+  g.append(svg('text', {class:'val', x:end.x + 8, y:end.y + 4}, avg(end.c)));
+  const hair = svg('line', {y1:T, y2:H-B, stroke:'var(--muted)', visibility:'hidden'}), dot = svg('circle', {r:6, fill:'var(--series)', stroke:'var(--surface)', 'stroke-width':2, visibility:'hidden'});
+  g.append(hair, dot);
+  const tip = el('div', {class:'tip', hidden:true}), box = el('div', {class:'chart'}, g, tip);
+  let at = n - 1;
+  const show = i => {
+    at = i; const p = pts[i], k = g.getBoundingClientRect().width / W;
+    hair.setAttribute('x1', p.x); hair.setAttribute('x2', p.x); dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+    hair.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    tip.replaceChildren(el('b', {}, avg(p.c) + ' avg'), el('br'), `${fmt(p.s.date)}`, el('br'), `${total(p.c)} att, ${zero(p.c)} zero`);
+    tip.hidden = false;
+    const half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(box.clientWidth - half, p.x * k)) + 'px';
+    const below = p.y * k < tip.offsetHeight + 16;
+    tip.style.top = (below ? p.y * k + tip.offsetHeight + 26 : p.y * k) + 'px';
+  };
+  const hide = () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+  const near = e => { const r = g.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width; let b = 0; pts.forEach((p, i) => { if(Math.abs(p.x - px) < Math.abs(pts[b].x - px)) b = i; }); show(b); };
+  g.addEventListener('pointermove', near); g.addEventListener('pointerdown', near);
+  g.addEventListener('pointerleave', e => { if(e.pointerType === 'mouse') hide(); });
+  g.addEventListener('blur', hide);
+  g.addEventListener('keydown', e => { const d = {ArrowLeft:-1, ArrowRight:1}[e.key]; if(d){ e.preventDefault(); show(Math.max(0, Math.min(n - 1, at + d))); } });
+  return box;
+}
+
+/* ---------- navigation ---------- */
+const route = () => location.hash.replace(/^#/, '');
+function go(r){ if(route() === r) render(); else location.hash = r; }
+function render(){
+  const [r, id] = route().split('/');
+  cells = {};
+  let title = 'Serve Receive', view;
+  if(r === 'roster'){ title = 'Team roster'; view = rosterView(); }
+  else if(r === 'history'){ title = 'History'; view = historyView(); }
+  else if(r === 'player'){ title = player(id) ? nameOf(player(id)) : 'History'; view = playerView(id); }
+  else view = trackView();
+  $('title').textContent = title;
+  $('back').hidden = !['roster', 'history', 'player'].includes(r);
+  $('main').replaceChildren(...view);
+  refreshCounts();
+}
+$('back').onclick = () => go('');
+function setMenu(open){ $('menu').hidden = !open; $('menuBtn').setAttribute('aria-expanded', open); }
+$('menuBtn').onclick = e => { e.stopPropagation(); setMenu($('menu').hidden); };
+document.addEventListener('click', e => { if(!$('menu').contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('menu').hidden){ setMenu(false); $('menuBtn').focus(); } });
+$('menu').onclick = e => {
+  const a = e.target.dataset.act; if(!a) return;
+  setMenu(false);
+  ({save:saveSession, reset:resetCounts, track:() => go(''), history:() => go('history'), roster:() => go('roster'), export:exportData, import:() => $('file').click()})[a]();
+};
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('storage', e => { if(e.key === KEY){ db = load(); render(); } });
+let lastW = innerWidth;
+addEventListener('resize', () => { if(innerWidth !== lastW){ lastW = innerWidth; if(route().startsWith('player/')) render(); } });
+render();
+if(loadProblem) toast('Saved data could not be read. A copy was kept on this device.');
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
